@@ -1,0 +1,68 @@
+# Cloud Build configuration with Depot for faster Docker builds
+# Depot runs builds on fast, dedicated infrastructure
+# See: https://depot.dev/docs/integrations/google-cloud-build
+
+substitutions:
+  _REGION: us-central1
+  _REPOSITORY: wsi-cohort-builder
+  _SERVICE_NAME: wsi-cohort-builder
+  _DEPOT_PROJECT_ID: "" # Set in Cloud Build trigger
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  # Install dependencies and run checks
+  - name: "node:20-alpine"
+    id: install
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        corepack enable
+        corepack prepare pnpm@9.14.0 --activate
+        pnpm install --frozen-lockfile
+
+  - name: "node:20-alpine"
+    id: typecheck
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        corepack enable
+        corepack prepare pnpm@9.14.0 --activate
+        pnpm typecheck
+    waitFor: ["install"]
+
+  # Build Docker image with Depot
+  - name: "ghcr.io/depot/cli:latest"
+    id: depot-build
+    args:
+      - build
+      - --project=${_DEPOT_PROJECT_ID}
+      - --push
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:latest
+      - -f
+      - apps/web/Dockerfile
+      - .
+    env:
+      - "DEPOT_TOKEN=${_DEPOT_TOKEN}"
+    waitFor: ["typecheck"]
+
+  # Deploy to Cloud Run
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    id: deploy
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE_NAME}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}
+      - --region=${_REGION}
+      - --platform=managed
+    waitFor: ["depot-build"]
+
+timeout: "1200s"

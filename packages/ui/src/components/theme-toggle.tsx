@@ -10,7 +10,7 @@ interface ThemeToggleProps {
 
 export function ThemeToggle({ theme, setTheme }: ThemeToggleProps) {
   const [isOpen, setIsOpen] = React.useState(false);
-  const timeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+  const timeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleMouseEnter = () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);

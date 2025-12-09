@@ -3,21 +3,19 @@
   "compilerOptions": {
     "strict": true,
     "strictNullChecks": true,
+    "noUncheckedIndexedAccess": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "moduleResolution": "bundler",
     "module": "ESNext",
     "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "jsx": "react-jsx",
-    "noEmit": true,
-    "isolatedModules": true,
-    "resolveJsonModule": true,
+    "lib": ["ES2022"],
     "declaration": true,
     "declarationMap": true,
-    "inlineSources": false,
-    "preserveWatchOutput": true
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true
   },
   "exclude": ["node_modules"]
 }

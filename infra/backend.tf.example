@@ -1,0 +1,9 @@
+# Copy this file to backend.tf and update values
+# Or configure via CLI: terraform init -backend-config="bucket=YOUR_BUCKET"
+
+terraform {
+  backend "gcs" {
+    bucket = "YOUR_TERRAFORM_STATE_BUCKET"
+    prefix = "wsi-cohort-builder/terraform/state"
+  }
+}

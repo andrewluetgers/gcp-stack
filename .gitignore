@@ -33,3 +33,12 @@ Thumbs.db
 # Misc
 *.log
 *.tsbuildinfo
+
+# Terraform
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.backup
+infra/.terraform.lock.hcl
+
+# TanStack generated files
+apps/web/.tanstack/

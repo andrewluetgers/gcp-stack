@@ -1,0 +1,6 @@
+project_id     = "wsi-1-480715"
+project_number = "562842101810"
+region         = "us-central1"
+github_org     = "andrewluetgers"
+github_repo    = "gcp-stack"
+environment    = "dev"

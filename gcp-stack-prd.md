@@ -12,7 +12,7 @@ A web application for building, managing, and collaborating on whole slide image
 |-------|------------|-------|
 | **Monorepo** | Turborepo + pnpm workspaces | Caching, parallel execution |
 | **Framework** | TanStack Start (Vite-native) | `@tanstack/react-start` v1.121+ |
-| **Build** | Vite 6 + Nitro | No more Vinxi |
+| **Build** | Vite 7 + Nitro | Vite-native, no Vinxi |
 | **Database** | Cloud SQL PostgreSQL | Managed, scalable |
 | **ORM** | Drizzle ORM | Full-stack type safety |
 | **Auth** | Auth.js v5 + Microsoft Entra ID | Azure AD SSO |
@@ -20,7 +20,8 @@ A web application for building, managing, and collaborating on whole slide image
 | **Runtime** | React 19 + React Compiler | Automatic optimizations |
 | **Deployment** | Google Cloud Run | Containerized |
 | **Infrastructure** | Terraform (GCS backend) | IaC |
-| **CI/CD** | GitHub Actions + WIF | No service account keys |
+| **CI/CD** | Cloud Build + Depot | Runs within GCP VPC |
+| **Triggers** | GitHub Actions + WIF | Triggers Cloud Build, no keys |
 
 ### Key Dependencies (Updated)
 
@@ -1560,7 +1561,13 @@ export type UpdateUserPreferencesInput = z.infer<typeof updateUserPreferencesSch
 
 ---
 
-## GitHub Actions Workflows
+## CI/CD Architecture
+
+The CI/CD pipeline is designed for enterprise security - all builds and deployments run within GCP, not on GitHub runners:
+
+1. **GitHub Actions** - Triggers only, runs type checking locally
+2. **Cloud Build** - Builds Docker images and deploys within GCP VPC
+3. **Depot** (optional) - Fast Docker builds on dedicated infrastructure
 
 ### .github/workflows/ci.yaml
 
@@ -1574,9 +1581,9 @@ on:
     branches: [main]
 
 jobs:
-  ci:
+  # Local checks that don't need GCP access
+  lint-and-typecheck:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -1590,47 +1597,23 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'pnpm'
+          cache: "pnpm"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: pnpm lint
-
       - name: Type check
         run: pnpm typecheck
 
-      - name: Build
-        run: pnpm build
-```
-
-### .github/workflows/app-deploy.yaml
-
-```yaml
-name: Deploy App
-
-on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/web/**'
-      - 'packages/**'
-      - '.github/workflows/app-deploy.yaml'
-
-env:
-  PROJECT_ID: ${{ vars.PROJECT_ID }}
-  REGION: us-central1
-  SERVICE_NAME: wsi-cohort-builder
-  REPOSITORY: wsi-cohort-builder
-
-jobs:
-  deploy:
+  # Trigger Cloud Build for builds and deployment
+  trigger-cloud-build:
     runs-on: ubuntu-latest
-    
+    needs: lint-and-typecheck
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
     permissions:
       contents: read
-      id-token: write  # Required for Workload Identity Federation
+      id-token: write
 
     steps:
       - name: Checkout
@@ -1640,28 +1623,102 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/${{ vars.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-pool/providers/github-provider
-          service_account: github-deployer@${{ env.PROJECT_ID }}.iam.gserviceaccount.com
+          service_account: github-deployer@${{ vars.PROJECT_ID }}.iam.gserviceaccount.com
 
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
-
-      - name: Configure Docker
-        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev
-
-      - name: Build and push image
+      - name: Trigger Cloud Build
         run: |
-          docker build \
-            -t ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE_NAME }}:${{ github.sha }} \
-            -t ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE_NAME }}:latest \
-            -f apps/web/Dockerfile \
-            .
-          docker push ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE_NAME }}:${{ github.sha }}
-          docker push ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE_NAME }}:latest
+          gcloud builds submit \
+            --config=cloudbuild.yaml \
+            --substitutions=COMMIT_SHA=${{ github.sha }},BRANCH_NAME=${{ github.ref_name }}
+```
 
-      - name: Deploy to Cloud Run
-        run: |
-          gcloud run services replace apps/web/service.yaml \
-            --region=${{ env.REGION }}
+### cloudbuild.yaml (runs in GCP)
+
+```yaml
+# Cloud Build configuration - runs entirely within GCP VPC
+substitutions:
+  _REGION: us-central1
+  _REPOSITORY: wsi-cohort-builder
+  _SERVICE_NAME: wsi-cohort-builder
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  # For private pool VPC access:
+  # pool:
+  #   name: 'projects/$PROJECT_ID/locations/$_REGION/workerPools/private-pool'
+
+steps:
+  # Install and type check
+  - name: "node:20-alpine"
+    id: install
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        corepack enable
+        corepack prepare pnpm@9.14.0 --activate
+        pnpm install --frozen-lockfile
+        pnpm typecheck
+
+  # Build Docker image (or use Depot for faster builds)
+  - name: "gcr.io/cloud-builders/docker"
+    id: docker-build
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:latest
+      - -f
+      - apps/web/Dockerfile
+      - .
+    waitFor: ["install"]
+
+  # Push to Artifact Registry
+  - name: "gcr.io/cloud-builders/docker"
+    id: docker-push
+    args: ["push", "--all-tags", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}"]
+    waitFor: ["docker-build"]
+
+  # Deploy to Cloud Run
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    id: deploy
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE_NAME}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}
+      - --region=${_REGION}
+      - --platform=managed
+    waitFor: ["docker-push"]
+
+images:
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}"
+
+timeout: "1200s"
+```
+
+### Using Depot for Faster Builds
+
+For faster Docker builds, use Depot with Cloud Build:
+
+```yaml
+# cloudbuild-depot.yaml
+steps:
+  - name: "ghcr.io/depot/cli:latest"
+    id: depot-build
+    args:
+      - build
+      - --project=${_DEPOT_PROJECT_ID}
+      - --push
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}
+      - -f
+      - apps/web/Dockerfile
+      - .
+    env:
+      - "DEPOT_TOKEN=${_DEPOT_TOKEN}"
 ```
 
 ---

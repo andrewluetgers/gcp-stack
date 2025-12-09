@@ -1,0 +1,8 @@
+/* Import shared UI package styles (includes Tailwind + shadcn theme) */
+@import "@repo/ui/globals.css";
+
+/* Tell Tailwind to scan these directories for class names */
+@source "../../../../packages/ui/src/**/*.tsx";
+@source "../**/*.tsx";
+
+/* App-specific style overrides (if any) */

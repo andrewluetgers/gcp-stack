@@ -1,21 +1,41 @@
 {
-  "name": "tanstack-convex-monorepo",
+  "name": "wsi-cohort-builder",
   "private": true,
   "scripts": {
     "dev": "turbo dev",
-    "dev:web": "turbo dev --filter=@repo/web",
-    "dev:convex": "convex dev",
     "build": "turbo build",
+    "start": "pnpm --filter @repo/web start",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
     "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
-    "convex:deploy": "convex deploy"
+    "format:check": "prettier --check \"**/*.{ts,tsx,md,json}\"",
+    "clean": "turbo clean && rm -rf node_modules",
+
+    "db:generate": "turbo db:generate --filter=@repo/db",
+    "db:migrate": "turbo db:migrate --filter=@repo/db",
+    "db:push": "turbo db:push --filter=@repo/db",
+    "db:studio": "turbo db:studio --filter=@repo/db",
+    "db:seed": "pnpm db:seed:dev",
+    "db:seed:dev": "docker exec -i gcp-stack-postgres-1 psql -U postgres -d wsi_cohort_builder -c \"INSERT INTO tenants (id, name, slug) VALUES ('00000000-0000-0000-0000-000000000001', 'Dev Tenant', 'dev') ON CONFLICT (id) DO NOTHING; INSERT INTO users (id, tenant_id, email, name, role) VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'dev@example.com', 'Dev User', 'admin') ON CONFLICT (id) DO NOTHING;\"",
+    "db:reset": "docker exec -i gcp-stack-postgres-1 psql -U postgres -c 'DROP DATABASE IF EXISTS wsi_cohort_builder; CREATE DATABASE wsi_cohort_builder;' && pnpm db:push && pnpm db:seed:dev",
+
+    "ui:add": "pnpm --filter @repo/ui ui:add",
+
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "docker:reset": "docker compose down -v && docker compose up -d",
+
+    "web:dev": "pnpm --filter @repo/web dev",
+    "web:build": "pnpm --filter @repo/web build",
+    "web:start": "pnpm --filter @repo/web start",
+
+    "setup": "pnpm install && pnpm docker:up && sleep 2 && pnpm db:push && pnpm db:seed:dev",
+    "check": "pnpm typecheck && pnpm format:check"
   },
   "devDependencies": {
-    "convex": "^1.17.0",
     "prettier": "^3.4.0",
-    "turbo": "^2.3.0",
-    "typescript": "^5.7.0"
+    "turbo": "^2.3.0"
   },
   "packageManager": "pnpm@9.14.0",
   "engines": {

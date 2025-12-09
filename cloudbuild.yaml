@@ -1,0 +1,89 @@
+# Cloud Build configuration
+# Runs entirely within GCP for security
+# Can use Depot for faster Docker builds
+#
+# Triggers:
+#   - Push to 'dev' branch -> deploys to staging (wsi-cohort-builder-staging)
+#   - Push tag 'v*.*.*'    -> deploys to production (wsi-cohort-builder)
+
+substitutions:
+  _REGION: us-central1
+  _REPOSITORY: wsi-cohort-builder
+  _SERVICE_NAME: wsi-cohort-builder
+  _ENVIRONMENT: production
+  # Use Depot for builds (optional - set DEPOT_PROJECT_ID in Cloud Build triggers)
+  _USE_DEPOT: "false"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  # Run in private pool for VPC access (configure pool in Terraform)
+  # pool:
+  #   name: 'projects/$PROJECT_ID/locations/$_REGION/workerPools/private-pool'
+
+steps:
+  # Install dependencies and run checks
+  - name: "node:20-alpine"
+    id: install
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        corepack enable
+        corepack prepare pnpm@9.14.0 --activate
+        pnpm install --frozen-lockfile
+
+  - name: "node:20-alpine"
+    id: typecheck
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        corepack enable
+        corepack prepare pnpm@9.14.0 --activate
+        pnpm typecheck
+    waitFor: ["install"]
+
+  # Build Docker image
+  - name: "gcr.io/cloud-builders/docker"
+    id: docker-build
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:latest
+      - --build-arg
+      - ENVIRONMENT=${_ENVIRONMENT}
+      - -f
+      - apps/web/Dockerfile
+      - .
+    waitFor: ["typecheck"]
+
+  # Push to Artifact Registry
+  - name: "gcr.io/cloud-builders/docker"
+    id: docker-push
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}
+    waitFor: ["docker-build"]
+
+  # Deploy to Cloud Run
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    id: deploy
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE_NAME}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}
+      - --region=${_REGION}
+      - --platform=managed
+      - --set-env-vars=ENVIRONMENT=${_ENVIRONMENT}
+    waitFor: ["docker-push"]
+
+images:
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:${COMMIT_SHA}"
+  - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE_NAME}:latest"
+
+timeout: "1200s"

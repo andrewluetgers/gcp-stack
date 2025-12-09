@@ -1,0 +1,56 @@
+# Cloud Run service configuration
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: wsi-cohort-builder
+  labels:
+    cloud.googleapis.com/location: us-central1
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "10"
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/vpc-access-connector: projects/PROJECT_ID/locations/us-central1/connectors/cloudrun-connector
+        run.googleapis.com/vpc-access-egress: private-ranges-only
+    spec:
+      serviceAccountName: wsi-cohort-builder-app@PROJECT_ID.iam.gserviceaccount.com
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+        - image: us-central1-docker.pkg.dev/PROJECT_ID/wsi-cohort-builder/wsi-cohort-builder:latest
+          ports:
+            - containerPort: 3000
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: DB_INSTANCE_CONNECTION_NAME
+              value: PROJECT_ID:us-central1:wsi-cohort-builder
+            - name: DB_NAME
+              value: wsi_cohort_builder
+            - name: DB_USER
+              value: wsi-cohort-builder-app@PROJECT_ID.iam
+            - name: AUTH_URL
+              value: https://YOUR_CLOUD_RUN_URL
+            - name: AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secret
+                  key: latest
+            - name: MICROSOFT_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: microsoft-client-id
+                  key: latest
+            - name: MICROSOFT_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: microsoft-client-secret
+                  key: latest
+            - name: MICROSOFT_TENANT_ID
+              value: common

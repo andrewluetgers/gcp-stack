@@ -1,0 +1,36 @@
+import { QueryClient } from "@tanstack/react-query";
+import { createRouter } from "@tanstack/react-router";
+import { routerWithQueryClient } from "@tanstack/react-router-with-query";
+import { routeTree } from "./routeTree.gen";
+import { ThemeProvider } from "./hooks/use-theme";
+
+export function getRouter() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 1000 * 60 * 5, // 5 minutes
+      },
+    },
+  });
+
+  const router = routerWithQueryClient(
+    createRouter({
+      routeTree,
+      context: { queryClient },
+      defaultPreload: "intent",
+      scrollRestoration: true,
+      Wrap: ({ children }) => (
+        <ThemeProvider defaultTheme="dark">{children}</ThemeProvider>
+      ),
+    }),
+    queryClient
+  );
+
+  return router;
+}
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof getRouter>;
+  }
+}
