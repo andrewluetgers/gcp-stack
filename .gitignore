@@ -1,0 +1,35 @@
+# Dependencies
+node_modules
+.pnpm-store
+
+# Build outputs
+dist
+.output
+.vinxi
+.nitro
+.vercel
+
+# Environment
+.env
+.env.local
+.env*.local
+
+# Convex
+convex/_generated
+
+# IDE
+.idea
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Turbo
+.turbo
+
+# Misc
+*.log
+*.tsbuildinfo

@@ -1,0 +1,5 @@
+@import "../../../../packages/ui/src/styles/globals.css";
+
+/* Tell Tailwind to scan these directories for class names */
+@source "../../../../packages/ui/src/**/*.tsx";
+@source "../**/*.tsx";
